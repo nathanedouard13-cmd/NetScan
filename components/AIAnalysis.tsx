@@ -3,23 +3,44 @@
 import { useState } from "react";
 import type { ParsedLog } from "@/lib/parseLog";
 
-export default function AIAnalysis({ data }: { data: ParsedLog }) {
+// Only send the fields we need — never the full raw data
+interface SafeSummary {
+  rawSummary: string;
+}
+
+export default function AIAnalysis({ data }: { data: SafeSummary }) {
   const [analysis, setAnalysis] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function runAnalysis() {
     setLoading(true);
+    setError(null);
+
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Only send the sanitized summary — not the raw log text
         body: JSON.stringify({ summary: data.rawSummary }),
       });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error || `Server error ${response.status}`);
+      }
+
       const json = await response.json();
+
+      if (!json.analysis || typeof json.analysis !== "string") {
+        throw new Error("Unexpected response from server");
+      }
+
       setAnalysis(json.analysis);
-    } catch {
-      setAnalysis("Failed to connect to AI. Make sure your ANTHROPIC_API_KEY is set.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to connect to AI service");
     }
+
     setLoading(false);
   }
 
@@ -47,11 +68,15 @@ export default function AIAnalysis({ data }: { data: ParsedLog }) {
         </div>
       )}
 
+      {error && (
+        <p className="text-sm text-red-400">{error}</p>
+      )}
+
       {analysis && (
         <p className="text-sm text-white/60 leading-relaxed">{analysis}</p>
       )}
 
-      {!analysis && !loading && (
+      {!analysis && !loading && !error && (
         <p className="text-sm text-white/30">
           Click &ldquo;Run AI analysis&rdquo; to get a plain-English summary of threats detected in this log.
         </p>

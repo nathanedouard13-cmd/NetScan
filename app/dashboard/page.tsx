@@ -6,32 +6,74 @@ import TrafficChart from "@/components/TrafficChart";
 import FlaggedIPs from "@/components/FlaggedIPs";
 import EndpointBars from "@/components/EndpointBars";
 import AIAnalysis from "@/components/AIAnalysis";
-import { parselog, type ParsedLog } from "@/lib/parseLog";
+import WorldMap from "@/components/WorldMap";
+import AnomalyAlerts from "@/components/AnomalyAlerts";
+import { parselog, enrichWithGeo, type FlaggedIP } from "@/lib/parseLog";
+import { detectAnomalies, parseEntries, type AnomalyAlert } from "@/lib/detectAnomalies";
+import { exportFlaggedIPsCSV } from "@/lib/exportCSV";
 import { SAMPLE_LOG } from "@/lib/sampleLog";
 
+interface DashboardData {
+  totalRequests: number;
+  uniqueIPs: number;
+  errorRate: number;
+  flaggedIPs: FlaggedIP[];
+  hourlyTraffic: number[];
+  anomalyHours: number[];
+  topEndpoints: { path: string; count: number }[];
+  statusCodes: { code: string; count: number }[];
+  rawSummary: string;
+  alerts: AnomalyAlert[];
+}
+
+type Tab = "overview" | "map" | "alerts";
+
 export default function Dashboard() {
-  const [data, setData] = useState<ParsedLog | null>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [geoLoading, setGeoLoading] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  async function handleFile(file: File) {
+  async function processLog(text: string, name: string) {
     setLoading(true);
-    setFileName(file.name);
-    const text = await file.text();
+    setFileName(name);
+    setActiveTab("overview");
+
     const parsed = parselog(text);
-    setData(parsed);
+    const entries = parseEntries(text);
+    const alerts = detectAnomalies(entries);
+
+    setData({
+      ...parsed,
+      alerts,
+      flaggedIPs: parsed.rawFlaggedIPs.map((ip) => ({
+        ...ip,
+        country: "Loading...",
+        countryCode: "??",
+        city: "Loading...",
+        isp: "Loading...",
+        proxy: false,
+        lat: 0,
+        lon: 0,
+      })),
+    });
     setLoading(false);
+
+    setGeoLoading(true);
+    const enriched = await enrichWithGeo(parsed.rawFlaggedIPs);
+    setData((prev) => prev ? { ...prev, flaggedIPs: enriched } : prev);
+    setGeoLoading(false);
   }
 
-  function loadSample() {
-    setLoading(true);
-    setFileName("sample_access.log");
-    setTimeout(() => {
-      const parsed = parselog(SAMPLE_LOG);
-      setData(parsed);
-      setLoading(false);
-    }, 600);
+  async function handleFile(file: File) {
+    const text = await file.text();
+    await processLog(text, file.name);
+  }
+
+  async function loadSample() {
+    await processLog(SAMPLE_LOG, "sample_access.log");
   }
 
   function handleDrop(e: React.DragEvent) {
@@ -39,6 +81,12 @@ export default function Dashboard() {
     const file = e.dataTransfer.files[0];
     if (file) handleFile(file);
   }
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "map", label: "World Map" },
+    { id: "alerts", label: `Alerts${data?.alerts.length ? ` (${data.alerts.length})` : ""}` },
+  ];
 
   return (
     <main className="min-h-screen bg-[#0a0d0f] text-white font-sans">
@@ -48,11 +96,24 @@ export default function Dashboard() {
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse inline-block" />
           NetScan<span className="text-white/40 font-normal">.io</span>
         </Link>
-        {fileName && (
-          <span className="font-mono text-xs text-white/40 border border-white/10 px-3 py-1 rounded-full">
-            {fileName}
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {geoLoading && (
+            <span className="font-mono text-xs text-emerald-400 animate-pulse">● fetching geolocation...</span>
+          )}
+          {fileName && (
+            <span className="font-mono text-xs text-white/40 border border-white/10 px-3 py-1 rounded-full">
+              {fileName}
+            </span>
+          )}
+          {data && (
+            <button
+              onClick={() => exportFlaggedIPsCSV(data.flaggedIPs)}
+              className="font-mono text-xs px-4 py-2 border border-emerald-500/40 hover:border-emerald-500 text-emerald-400 hover:text-emerald-300 rounded-md transition-colors"
+            >
+              ↓ Export CSV
+            </button>
+          )}
+        </div>
         <button
           onClick={() => { setData(null); setFileName(null); }}
           className="font-mono text-xs px-4 py-2 border border-white/20 hover:border-white/40 rounded-md text-white/50 hover:text-white transition-colors"
@@ -65,7 +126,7 @@ export default function Dashboard() {
         {/* UPLOAD ZONE */}
         {!data && !loading && (
           <div
-            className="border border-dashed border-white/20 hover:border-emerald-500/50 rounded-xl p-16 text-center cursor-pointer transition-colors mb-8"
+            className="border border-dashed border-white/20 hover:border-emerald-500/50 rounded-xl p-16 text-center cursor-pointer transition-colors"
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
@@ -100,9 +161,7 @@ export default function Dashboard() {
         {/* LOADING */}
         {loading && (
           <div className="text-center py-24">
-            <div className="font-mono text-sm text-emerald-400 space-y-2">
-              <p className="animate-pulse">Parsing log entries...</p>
-            </div>
+            <p className="font-mono text-sm text-emerald-400 animate-pulse">Parsing log entries...</p>
           </div>
         )}
 
@@ -115,7 +174,7 @@ export default function Dashboard() {
                 { label: "Total requests", value: data.totalRequests.toLocaleString(), color: "text-white" },
                 { label: "Flagged IPs", value: data.flaggedIPs.length, color: "text-red-400" },
                 { label: "Error rate", value: `${data.errorRate}%`, color: "text-yellow-400" },
-                { label: "Unique IPs", value: data.uniqueIPs.toLocaleString(), color: "text-emerald-400" },
+                { label: "Alerts", value: data.alerts.length, color: data.alerts.length > 0 ? "text-orange-400" : "text-emerald-400" },
               ].map((m) => (
                 <div key={m.label} className="bg-white/[0.03] border border-white/10 rounded-lg p-4">
                   <div className="font-mono text-xs text-white/40 mb-1">{m.label}</div>
@@ -124,26 +183,86 @@ export default function Dashboard() {
               ))}
             </div>
 
-            {/* TRAFFIC CHART */}
-            <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
-              <div className="font-mono text-xs text-white/40 mb-4">Traffic over time</div>
-              <TrafficChart hourly={data.hourlyTraffic} anomalyHours={data.anomalyHours} />
+            {/* TABS */}
+            <div className="flex gap-0 border-b border-white/10">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`font-mono text-xs px-5 py-3 border-b-2 transition-colors ${
+                    activeTab === tab.id
+                      ? "border-emerald-400 text-white"
+                      : "border-transparent text-white/40 hover:text-white/70"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            {/* LOWER GRID */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
-                <div className="font-mono text-xs text-white/40 mb-4">Flagged IPs</div>
-                <FlaggedIPs ips={data.flaggedIPs} />
+            {/* OVERVIEW TAB */}
+            {activeTab === "overview" && (
+              <div className="space-y-4">
+                <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
+                  <div className="font-mono text-xs text-white/40 mb-4">Traffic over time</div>
+                  <TrafficChart hourly={data.hourlyTraffic} anomalyHours={data.anomalyHours} />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="font-mono text-xs text-white/40">
+                        Flagged IPs
+                        {geoLoading && <span className="ml-2 text-emerald-400 animate-pulse">● enriching...</span>}
+                      </div>
+                    </div>
+                    <FlaggedIPs ips={data.flaggedIPs} />
+                  </div>
+                  <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
+                    <div className="font-mono text-xs text-white/40 mb-4">Top endpoints</div>
+                    <EndpointBars endpoints={data.topEndpoints} />
+                  </div>
+                </div>
+                <AIAnalysis data={data} />
               </div>
-              <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
-                <div className="font-mono text-xs text-white/40 mb-4">Top endpoints</div>
-                <EndpointBars endpoints={data.topEndpoints} />
-              </div>
-            </div>
+            )}
 
-            {/* AI SUMMARY */}
-            <AIAnalysis data={data} />
+            {/* MAP TAB */}
+            {activeTab === "map" && (
+              <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
+                <div className="font-mono text-xs text-white/40 mb-4">
+                  Threat origin map
+                  {geoLoading && <span className="ml-2 text-emerald-400 animate-pulse">● fetching coordinates...</span>}
+                </div>
+                <WorldMap ips={data.flaggedIPs} />
+                <div className="mt-4 grid grid-cols-3 gap-3">
+                  {data.flaggedIPs.filter(ip => ip.lat !== 0).map((ip) => (
+                    <div key={ip.ip} className="bg-white/[0.02] border border-white/10 rounded-lg px-3 py-2 flex items-center gap-2">
+                      <span className="font-mono text-xs text-white/60">{ip.ip}</span>
+                      <span className="text-xs text-white/30">{ip.city}, {ip.countryCode}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ALERTS TAB */}
+            {activeTab === "alerts" && (
+              <div className="space-y-3">
+                {data.alerts.length === 0 ? (
+                  <div className="bg-white/[0.03] border border-white/10 rounded-xl p-10 text-center">
+                    <div className="text-3xl mb-3">✅</div>
+                    <p className="text-white/40 font-mono text-sm">No anomalies detected in this log</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="font-mono text-xs text-white/30 mb-2">
+                      {data.alerts.length} anomaly {data.alerts.length === 1 ? "pattern" : "patterns"} detected
+                    </div>
+                    <AnomalyAlerts alerts={data.alerts} />
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
