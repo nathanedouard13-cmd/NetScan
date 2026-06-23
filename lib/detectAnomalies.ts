@@ -55,7 +55,7 @@ export function detectAnomalies(entries: LogEntry[]): AnomalyAlert[] {
         severity: "high",
         ip,
         description: `Directory traversal scan from ${ip}`,
-        evidence: `${sensitiveHits.length} probes to sensitive paths: ${[...new Set(sensitiveHits.map((r) => r.path))].slice(0, 3).join(", ")}`,
+        evidence: `${sensitiveHits.length} probes to sensitive paths: ${Array.from(new Set(sensitiveHits.map((r) => r.path))).slice(0, 3).join(", ")}`,
       });
     }
 
