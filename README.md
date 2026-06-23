@@ -2,7 +2,7 @@
 
 An AI-powered web app for analyzing server and firewall logs. Upload a log file and get instant anomaly detection, flagged IP scoring, traffic visualizations, and a plain-English AI threat summary.
 
-**Live demo:** [your-vercel-url.vercel.app]  
+**Live demo:** https://net-scan-one.vercel.app  
 **Built with:** Next.js, Tailwind CSS, Chart.js, Claude API, Playwright
 
 ---
