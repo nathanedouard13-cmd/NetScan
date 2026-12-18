@@ -12,7 +12,7 @@ export default function Home() {
         <div className="flex items-center gap-8 text-sm text-white/50">
           <a href="#" className="hover:text-white transition-colors">Docs</a>
           <a
-            href="https://github.com"
+            href="https://github.com/nathanedouard13-cmd/NetScan"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
@@ -76,6 +76,21 @@ export default function Home() {
             title: "Traffic visualization",
             desc: "Timeline charts, top endpoints, and error rate breakdowns at a glance.",
           },
+          {
+            icon: "🤖",
+            title: "Multi-agent AI",
+            desc: "Five specialist agents enrich IPs with AbuseIPDB and Shodan, map to MITRE ATT&CK, and write a response plan.",
+          },
+          {
+            icon: "💉",
+            title: "Web attack detection",
+            desc: "Catches SQL injection, XSS, path traversal, command injection and Log4Shell payloads.",
+          },
+          {
+            icon: "📝",
+            title: "Incident reports",
+            desc: "Export a risk-scored report with block rules and SIEM detection logic as Markdown or JSON.",
+          },
         ].map((f) => (
           <div
             key={f.title}
@@ -104,8 +119,10 @@ export default function Home() {
             <p className="text-yellow-400">⚠ 17 IPs flagged for suspicious activity</p>
             <p className="text-red-400">✗ CRITICAL: Brute-force detected from 185.220.101.47</p>
             <p className="text-red-400">✗ HIGH: Directory scan from 92.118.160.21</p>
-            <p className="text-white/30">→ Running AI analysis...</p>
-            <p className="text-emerald-400">✓ Report ready. Open dashboard to view.</p>
+            <p className="text-white/30">→ Recon agent: AbuseIPDB 100% · Tor exit node</p>
+            <p className="text-white/30">→ Tactics agent: T1110.001 Password Guessing</p>
+            <p className="text-white/30">→ Responder agent: 2 block rules, 3 detection rules</p>
+            <p className="text-emerald-400">✓ Lead analyst: risk 82/100. Report ready.</p>
             <p className="text-white/20 mt-4">Analysis complete in 1.3s</p>
           </div>
         </div>
@@ -115,7 +132,7 @@ export default function Home() {
       <footer className="border-t border-white/10 px-8 py-6 flex items-center justify-between text-xs text-white/30 font-mono">
         <span>NetScan.io — built with Next.js, Tailwind, Claude API</span>
         <a
-          href="https://github.com"
+          href="https://github.com/nathanedouard13-cmd/NetScan"
           target="_blank"
           rel="noopener noreferrer"
           className="hover:text-white/60 transition-colors"

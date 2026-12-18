@@ -6,6 +6,8 @@ const icons = {
   "404_spike": "📈",
   data_exfil: "📤",
   port_scan: "🔌",
+  web_attack: "💉",
+  rate_spike: "🌊",
 };
 
 const severityStyles = {
