@@ -8,6 +8,8 @@ import EndpointBars from "@/components/EndpointBars";
 import AIAnalysis from "@/components/AIAnalysis";
 import WorldMap from "@/components/WorldMap";
 import AnomalyAlerts from "@/components/AnomalyAlerts";
+import AgentPipeline from "@/components/AgentPipeline";
+import type { PipelineInput } from "@/lib/agents/types";
 import { parselog, enrichWithGeo, type FlaggedIP } from "@/lib/parseLog";
 import { detectAnomalies, parseEntries, type AnomalyAlert } from "@/lib/detectAnomalies";
 import { exportFlaggedIPsCSV } from "@/lib/exportCSV";
@@ -26,7 +28,7 @@ interface DashboardData {
   alerts: AnomalyAlert[];
 }
 
-type Tab = "overview" | "map" | "alerts";
+type Tab = "overview" | "agents" | "map" | "alerts";
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -44,6 +46,20 @@ export default function Dashboard() {
     const parsed = parselog(text);
     const entries = parseEntries(text);
     const alerts = detectAnomalies(entries);
+
+    // An IP can trip a detection rule (e.g. one SQL injection request) without
+    // being a high-volume source, so make sure every alerting IP is in the table
+    const known = new Set(parsed.rawFlaggedIPs.map((f) => f.ip));
+    for (const a of alerts) {
+      if (!a.ip || known.has(a.ip)) continue;
+      known.add(a.ip);
+      parsed.rawFlaggedIPs.push({
+        ip: a.ip,
+        requests: entries.filter((e) => e.ip === a.ip).length,
+        severity: a.severity,
+        reason: a.description.replace(/ from .*$/, ""),
+      });
+    }
 
     setData({
       ...parsed,
@@ -84,6 +100,7 @@ export default function Dashboard() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
+    { id: "agents", label: "✦ AI Agents" },
     { id: "map", label: "World Map" },
     { id: "alerts", label: `Alerts${data?.alerts.length ? ` (${data.alerts.length})` : ""}` },
   ];
@@ -226,6 +243,11 @@ export default function Dashboard() {
               </div>
             )}
 
+            {/* AGENTS TAB */}
+            {activeTab === "agents" && (
+              <AgentPipeline input={toPipelineInput(data)} fileName={fileName ?? "log"} />
+            )}
+
             {/* MAP TAB */}
             {activeTab === "map" && (
               <div className="bg-white/[0.03] border border-white/10 rounded-xl p-5">
@@ -268,4 +290,19 @@ export default function Dashboard() {
       </div>
     </main>
   );
+}
+
+function toPipelineInput(d: DashboardData): PipelineInput {
+  return {
+    stats: {
+      totalRequests: d.totalRequests,
+      uniqueIPs: d.uniqueIPs,
+      errorRate: d.errorRate,
+      anomalyHours: d.anomalyHours,
+      topEndpoints: d.topEndpoints,
+      statusCodes: d.statusCodes,
+    },
+    flaggedIPs: d.flaggedIPs.map(({ ip, requests, severity, reason }) => ({ ip, requests, severity, reason })),
+    alerts: d.alerts.map(({ type, severity, ip, description, evidence }) => ({ type, severity, ip, description, evidence })),
+  };
 }

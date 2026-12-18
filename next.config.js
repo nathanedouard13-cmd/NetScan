@@ -22,7 +22,7 @@ const nextConfig = {
               "script-src 'self' 'unsafe-eval' 'unsafe-inline'", // needed for Next.js
               "style-src 'self' 'unsafe-inline'",                 // needed for Tailwind
               "img-src 'self' data: blob:",
-              "connect-src 'self' http://ip-api.com https://api.anthropic.com",
+              "connect-src 'self'",                                // all external APIs are called server-side
               "font-src 'self'",
               "frame-ancestors 'none'",
             ].join("; "),

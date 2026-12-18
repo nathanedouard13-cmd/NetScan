@@ -56,59 +56,33 @@ function sanitizePath(path: string): string {
     .slice(0, 200);                  // hard length cap
 }
 
-export async function getGeoData(ip: string): Promise<GeoData> {
-  // Validate IP before making external request
-  if (!isValidIP(ip)) {
-    return { country: "Invalid", countryCode: "??", city: "Invalid", isp: "Invalid", proxy: false, lat: 0, lon: 0 };
-  }
-
-  // Only call geo API for public IPs — skip RFC1918 private ranges
-  const privateRanges = [
-    /^10\./,
-    /^192\.168\./,
-    /^172\.(1[6-9]|2\d|3[01])\./,
-    /^127\./,
-    /^::1$/,
-  ];
-  if (privateRanges.some((r) => r.test(ip))) {
-    return { country: "Private", countryCode: "LAN", city: "Internal", isp: "Internal Network", proxy: false, lat: 0, lon: 0 };
-  }
-
-  try {
-    // Use HTTPS endpoint (requires ip-api.com Pro) — fallback to HTTP for free tier
-    const res = await fetch(
-      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,city,isp,proxy,lat,lon`,
-      { signal: AbortSignal.timeout(5000) }  // 5s timeout — don't hang forever
-    );
-    if (!res.ok) throw new Error(`ip-api returned ${res.status}`);
-    const data = await res.json();
-    if (data.status === "success") {
-      return {
-        country: String(data.country || "Unknown").slice(0, 100),
-        countryCode: String(data.countryCode || "??").slice(0, 5),
-        city: String(data.city || "Unknown").slice(0, 100),
-        isp: String(data.isp || "Unknown").slice(0, 200),
-        proxy: Boolean(data.proxy),
-        lat: typeof data.lat === "number" ? data.lat : 0,
-        lon: typeof data.lon === "number" ? data.lon : 0,
-      };
-    }
-  } catch {
-    // Network error or timeout — silently fall back
-  }
-  return { country: "Unknown", countryCode: "??", city: "Unknown", isp: "Unknown", proxy: false, lat: 0, lon: 0 };
-}
-
+// Geolocation runs server-side via /api/geo (see app/api/geo/route.ts).
+// The browser can't call ip-api's HTTP endpoint from an HTTPS page.
 export async function enrichWithGeo(
   flaggedIPs: Omit<FlaggedIP, "country" | "countryCode" | "city" | "isp" | "proxy" | "lat" | "lon">[]
 ): Promise<FlaggedIP[]> {
-  const results: FlaggedIP[] = [];
-  for (const entry of flaggedIPs) {
-    const geo = await getGeoData(entry.ip);
-    results.push({ ...entry, ...geo });
-    await new Promise((r) => setTimeout(r, 150)); // Respect ip-api rate limit (45 req/min)
+  const fallback = (label: string): GeoData => ({
+    country: label, countryCode: "??", city: label, isp: label, proxy: false, lat: 0, lon: 0,
+  });
+  let byIP = new Map<string, GeoData>();
+  try {
+    const res = await fetch("/api/geo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ips: flaggedIPs.map((f) => f.ip).filter(isValidIP) }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) {
+      const { results } = (await res.json()) as { results: (GeoData & { ip: string })[] };
+      byIP = new Map(results.map((r) => [r.ip, {
+        country: r.country, countryCode: r.countryCode, city: r.city, isp: r.isp,
+        proxy: r.proxy, lat: r.lat, lon: r.lon,
+      }]));
+    }
+  } catch {
+    // Network error or timeout: fall through to "Unknown"
   }
-  return results;
+  return flaggedIPs.map((entry) => ({ ...entry, ...(byIP.get(entry.ip) ?? fallback("Unknown")) }));
 }
 
 // Hard limits to prevent DoS from massive log files
